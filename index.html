@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>State Safe Bank — JWT Auth</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:'Segoe UI',sans-serif; background:#0a0e17; color:#e0e0e0; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:2rem; }
+        .container { max-width:700px; width:100%; }
+        h1 { color:#00f0ff; font-size:1.8rem; margin-bottom:.3rem; }
+        .subtitle { color:#8899aa; margin-bottom:2rem; font-size:.9rem; }
+        .card { background:#131a2b; border:1px solid #1e2a3e; border-radius:12px; padding:1.5rem; margin-bottom:1.5rem; }
+        .card h2 { color:#00f0ff; font-size:1.1rem; margin-bottom:1rem; }
+        label { display:block; color:#8899aa; font-size:.85rem; margin-bottom:.3rem; }
+        input[type="text"], input[type="password"] { width:100%; padding:.7rem; background:#0d1424; border:1px solid #1e2a3e; border-radius:6px; color:#e0e0e0; font-size:.9rem; margin-bottom:1rem; }
+        input:focus { outline:none; border-color:#00f0ff; }
+        button { background:#00f0ff; color:#0a0e17; border:none; padding:.7rem 1.5rem; border-radius:6px; font-weight:600; cursor:pointer; font-size:.9rem; transition:.2s; }
+        button:hover { background:#00ccdd; }
+        button.danger { background:#ff3355; }
+        button.danger:hover { background:#cc2244; }
+        #tokenDisplay { word-break:break-all; background:#0d1424; padding:.8rem; border-radius:6px; font-family:'Consolas',monospace; font-size:.8rem; color:#aabbcc; margin-top:.8rem; display:none; }
+        #status { margin-top:.8rem; font-size:.85rem; }
+        .ok { color:#00ff88; }
+        .error { color:#ff3355; }
+        table { width:100%; border-collapse:collapse; margin-top:1rem; }
+        th, td { text-align:left; padding:.5rem; border-bottom:1px solid #1e2a3e; font-size:.85rem; }
+        th { color:#00f0ff; font-weight:600; }
+        .hidden { display:none; }
+        pre { background:#0d1424; padding:.8rem; border-radius:6px; font-size:.8rem; color:#aabbcc; overflow-x:auto; margin-top:.5rem; }
+        .badge { display:inline-block; padding:.15rem .5rem; border-radius:4px; font-size:.75rem; font-weight:600; }
+        .badge.admin { background:#00f0ff22; color:#00f0ff; border:1px solid #00f0ff44; }
+        .badge.user { background:#00ff8822; color:#00ff88; border:1px solid #00ff8844; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>State Safe Bank</h1>
+        <p class="subtitle">Autenticación JWT + Firma Digital RSA/SHA-256</p>
+
+        <!-- Login -->
+        <div class="card" id="loginCard">
+            <h2>Iniciar sesión</h2>
+            <label for="username">Usuario</label>
+            <input type="text" id="username" placeholder="admin o user" value="admin">
+            <label for="password">Contraseña</label>
+            <input type="password" id="password" placeholder="••••••••" value="bankpass">
+            <button onclick="login()">Ingresar</button>
+            <div id="loginStatus"></div>
+        </div>
+
+        <!-- Dashboard (post-login) -->
+        <div class="card hidden" id="dashboardCard">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+                <h2 style="margin:0">Panel de control</h2>
+                <div>
+                    <span id="roleBadge" class="badge"></span>
+                    <button class="danger" onclick="logout()" style="margin-left:.8rem;padding:.4rem .8rem;font-size:.8rem;">Cerrar sesión</button>
+                </div>
+            </div>
+
+            <label>Token JWT</label>
+            <div id="tokenDisplay"></div>
+            <div id="status"></div>
+
+            <table>
+                <tr><th>Propiedad</th><th>Valor</th></tr>
+                <tr><td>Usuario</td><td id="tdUser">—</td></tr>
+                <tr><td>Rol</td><td id="tdRole">—</td></tr>
+                <tr><td>Expiración</td><td id="tdExp">—</td></tr>
+            </table>
+
+            <button onclick="verificarTransaccion()" style="margin-top:1rem;">Verificar Transacción</button>
+            <pre id="resultadoTransaccion"></pre>
+        </div>
+    </div>
+
+    <script>
+        const API = 'http://localhost:8000';
+        let token = null;
+
+        async function login() {
+            const user = document.getElementById('username').value;
+            const pass = document.getElementById('password').value;
+            const status = document.getElementById('loginStatus');
+
+            try {
+                const res = await fetch(API + '/login', {
+                    method:'POST',
+                    headers:{'Content-Type':'application/json'},
+                    body: JSON.stringify({username:user, password:pass})
+                });
+                const data = await res.json();
+                if (!res.ok) { status.innerHTML = `<span class="error">${data.detail || 'Error'}</span>`; return; }
+                token = data.access_token;
+                status.innerHTML = `<span class="ok">✓ Token obtenido</span>`;
+                mostrarDashboard(data);
+            } catch(e) {
+                status.innerHTML = `<span class="error">Error de conexión: ¿el servidor está corriendo?</span>`;
+            }
+        }
+
+        function mostrarDashboard(data) {
+            document.getElementById('loginCard').classList.add('hidden');
+            document.getElementById('dashboardCard').classList.remove('hidden');
+            document.getElementById('tokenDisplay').style.display = 'block';
+            document.getElementById('tokenDisplay').textContent = token;
+
+            const payload = JSON.parse(atob(token.split('.')[1]));
+            document.getElementById('tdUser').textContent = payload.sub;
+            document.getElementById('tdRole').textContent = payload.role;
+            document.getElementById('tdExp').textContent = new Date(payload.exp * 1000).toLocaleString();
+            document.getElementById('roleBadge').textContent = payload.role;
+            document.getElementById('roleBadge').className = 'badge ' + payload.role;
+            document.getElementById('status').innerHTML = `<span class="ok">✓ Sesión activa como <strong>${payload.role}</strong></span>`;
+        }
+
+        async function verificarTransaccion() {
+            const pre = document.getElementById('resultadoTransaccion');
+            pre.textContent = 'Verificando...';
+            try {
+                const res = await fetch(API + '/verificar', {
+                    headers: { 'Authorization': 'Bearer ' + token }
+                });
+                const data = await res.json();
+                pre.textContent = JSON.stringify(data, null, 2);
+            } catch(e) {
+                pre.textContent = 'Error al verificar la transacción.';
+            }
+        }
+
+        function logout() {
+            token = null;
+            document.getElementById('dashboardCard').classList.add('hidden');
+            document.getElementById('loginCard').classList.remove('hidden');
+            document.getElementById('loginStatus').innerHTML = '';
+        }
+    </script>
+</body>
+</html>
